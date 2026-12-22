@@ -4,6 +4,9 @@ node_modules/
 # Build output
 dist/
 .vite/
+android/build/
+android/*.keystore
+android/*.idsig
 
 # Local env & editor files
 *.local

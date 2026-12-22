@@ -131,7 +131,7 @@ export class ScoreAnimator {
     this.chipsBoxEl.className = 'eq-box eq-chips';
     this.multBoxEl.className = 'eq-box eq-mult';
     this.totalBoxEl.className = 'eq-box eq-total';
-    this.labelEl.textContent = 'Blok sürükle veya tıkla → tahtaya bırak!';
+    this.labelEl.textContent = 'Blok sürükle veya tıkla!';
     this.chipsValEl.textContent = '0';
     this.multValEl.textContent = '1';
     this.totalValEl.textContent = '+0';

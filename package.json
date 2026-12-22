@@ -8,7 +8,9 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "android:build": "node scripts/build-android-apk.mjs",
+    "android:install": "node scripts/build-android-apk.mjs --install"
   },
   "devDependencies": {
     "typescript": "^5.7.0",

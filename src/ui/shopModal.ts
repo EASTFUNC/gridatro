@@ -12,6 +12,7 @@ import {
   getJokerSellValue,
 } from '../jokers/registry';
 import { type JokerEffectTag, type JokerRarity } from '../jokers/types';
+import { getBossIconSvg, getPowerIconSvg } from './icons';
 import { formatRichEffectHtml } from './textFormat';
 
 function req<T extends HTMLElement>(id: string): T {
@@ -39,8 +40,15 @@ const TAG_LABELS: Record<JokerEffectTag, string> = {
   chips: '+ÇİP',
   mult: '+ÇRP',
   xmult: '×ÇRP',
-  gold: '+ALTIN',
+  gold: '+$',
   utility: 'ÖZEL',
+};
+
+const COMPACT_POWER_HINTS: Record<string, string> = {
+  bomb_3x3: '3×3 alanı patlatır',
+  row_laser: 'Tüm satırı temizler',
+  golden_dot: 'Eline 1×1 blok ekler',
+  double_mult: 'Sonraki hamle ×2 Çrp',
 };
 
 export class ShopModalController {
@@ -96,71 +104,58 @@ export class ShopModalController {
 
     const clearedBoss = state.activeBoss !== null;
     this.eyebrowEl.textContent = clearedBoss
-      ? `BOSS TURU ${state.round} YENİLDİ!`
-      : `TUR ${state.round} GEÇİLDİ!`;
+      ? `BOSS ${state.round} YENİLDİ`
+      : `TUR ${state.round} GEÇİLDİ`;
     this.goldValEl.textContent = `$${state.gold}`;
     this.nextInterestEl.textContent = String(computeInterestGold(state.gold));
 
-    // Clean, scannable single-line reward strip
     const { lastReward } = shop;
-    const chunks: string[] = [
-      `<span>Tur <b>+$${lastReward.baseGold}</b></span>`,
-    ];
+    const chunks: string[] = [`<span>Tur <b>+$${lastReward.baseGold}</b></span>`];
     if (lastReward.handsBonusGold > 0) {
-      chunks.push(
-        `<span>Kalan El (${lastReward.unusedHands}) <b>+$${lastReward.handsBonusGold}</b></span>`
-      );
+      chunks.push(`<span>El <b>+$${lastReward.handsBonusGold}</b></span>`);
     }
     if (lastReward.interestGold > 0) {
       chunks.push(`<span>Faiz <b>+$${lastReward.interestGold}</b></span>`);
     }
     if (lastReward.bossBonusGold > 0) {
-      chunks.push(
-        `<span>Boss Ödülü <b>+$${lastReward.bossBonusGold}</b></span>`
-      );
+      chunks.push(`<span>Boss <b>+$${lastReward.bossBonusGold}</b></span>`);
     }
-    chunks.push(
-      `<span class="ris-total">Toplam <b>+$${lastReward.totalGold}</b></span>`
-    );
-    this.rewardStripEl.innerHTML = chunks.join('<span class="ris-dot">•</span>');
+    chunks.push(`<span class="ris-total"><b>+$${lastReward.totalGold}</b></span>`);
+    this.rewardStripEl.innerHTML = chunks.join('<span class="ris-dot">·</span>');
 
-    // Round-end Joker notices
     if (shop.roundEvents.length > 0) {
       this.eventsBarEl.hidden = false;
       this.eventsBarEl.innerHTML = shop.roundEvents
-        .map((msg) => `<div class="shop-event-pill">${msg}</div>`)
+        .map((msg) => `<div class="shop-event-pill">${msg.replace(/^[^\wğüşöçıİĞÜŞÖÇ]+/u, '')}</div>`)
         .join('');
     } else {
       this.eventsBarEl.hidden = true;
     }
 
-    // Compact Upcoming Boss Scouting Banner
+    // Ultra-slim 1-line Boss Scouting Alert
     const nextRound = state.round + 1;
     const nextTarget = getTargetScoreForRound(nextRound, state.stake);
     if (shop.upcomingBoss) {
       const b = shop.upcomingBoss;
-      const bossTag =
-        nextRound === VICTORY_ROUND
-          ? `FİNAL BOSS • TUR ${nextRound}`
-          : `SONRAKİ TUR BOSS • TUR ${nextRound}`;
+      const bossTag = nextRound === VICTORY_ROUND ? 'FİNAL BOSS' : `TUR ${nextRound} BOSS`;
       this.bossPreviewEl.hidden = false;
       this.bossPreviewEl.innerHTML = `
-        <div class="sbp-medal">${b.icon}</div>
+        <div class="sbp-medal">${getBossIconSvg(b.id)}</div>
         <div class="sbp-body">
-          <div class="sbp-eyebrow">${bossTag} • HEDEF ${nextTarget.toLocaleString('tr-TR')}</div>
-          <div class="sbp-line"><strong>${b.name}:</strong> ${b.description}</div>
+          <div class="sbp-line"><strong>${bossTag}: ${b.name}</strong> · Hedef ${nextTarget.toLocaleString('tr-TR')}</div>
+          <div class="sbp-desc">${b.description}</div>
         </div>
       `;
     } else {
       this.bossPreviewEl.hidden = true;
     }
 
-    // 3 Vintage Playing-Card Jokers (clean, scannable, color-coded)
+    // 3 Horizontal Playing-Card Jokers (stays 3-column side-by-side on phones -> ZERO scroll!)
     const slotsFull = state.jokers.length >= MAX_JOKERS;
     this.offersEl.innerHTML = '';
 
     if (shop.offers.length === 0) {
-      this.offersEl.innerHTML = `<div class="shop-empty-msg">Tüm Jokerler destende!</div>`;
+      this.offersEl.innerHTML = `<div class="shop-empty-msg">Tüm Jokerler destende</div>`;
     } else {
       shop.offers.forEach((offer, idx) => {
         const { joker } = offer;
@@ -168,15 +163,13 @@ export class ShopModalController {
         const canAfford = state.gold >= offer.price;
         const disabled = offer.sold || !canAfford || slotsFull;
 
-        let btnText = `AL ($${offer.price})`;
+        let btnText = `$${offer.price}`;
         if (offer.sold) btnText = 'ALINDI';
-        else if (slotsFull) btnText = 'SLOT DOLU';
-        else if (!canAfford) btnText = `$${offer.price} GEREKLİ`;
+        else if (slotsFull) btnText = 'DOLU';
 
         const card = document.createElement('div');
         card.className = `shop-offer-slot${offer.sold ? ' sold' : ''}`;
         card.style.setProperty('--joker-accent', joker.accentColor);
-        card.style.setProperty('--sway-delay', `${(-idx * 0.85).toFixed(2)}s`);
 
         card.innerHTML = `
           <div class="shop-playing-card playing-card rarity-${joker.rarity}">
@@ -189,12 +182,10 @@ export class ShopModalController {
             </div>
             <div class="spc-card-title">${joker.name}</div>
           </div>
-          <div class="shop-offer-info">
-            <p class="offer-desc">${formatRichEffectHtml(joker.shortDesc)}</p>
-            <button type="button" class="offer-buy-btn" ${disabled ? 'disabled' : ''}>
-              ${btnText}
-            </button>
-          </div>
+          <p class="offer-desc">${formatRichEffectHtml(joker.shortDesc)}</p>
+          <button type="button" class="offer-buy-btn" ${disabled ? 'disabled' : ''}>
+            ${btnText}
+          </button>
         `;
 
         card
@@ -209,11 +200,11 @@ export class ShopModalController {
       });
     }
 
-    // 2 Balatro Tarot-style Tactical Power Cards (max 2 carried slots)
+    // 2 Horizontal Tactical Power Cards (2-column on mobile -> ZERO scroll!)
     const powersFull = state.powers.length >= MAX_POWER_CARDS;
     this.powersEl.innerHTML = '';
     if (shop.powers.length === 0) {
-      this.powersEl.innerHTML = `<div class="shop-empty-msg">Güç kartı kalmadı!</div>`;
+      this.powersEl.innerHTML = `<div class="shop-empty-msg">Güç kartı kalmadı</div>`;
     } else {
       shop.powers.forEach((pOffer, idx) => {
         const { power } = pOffer;
@@ -221,20 +212,17 @@ export class ShopModalController {
         const disabled = pOffer.sold || !canAfford || powersFull;
 
         let btnLabel = `$${pOffer.price}`;
-        if (pOffer.sold) btnLabel = '✓';
+        if (pOffer.sold) btnLabel = 'OK';
         else if (powersFull) btnLabel = 'DOLU';
 
         const row = document.createElement('div');
         row.className = `upgrade-card power-shop-card${pOffer.sold ? ' sold' : ''}`;
         row.style.setProperty('--upg-accent', power.accentColor);
         row.innerHTML = `
-          <div class="upg-icon">${power.icon}</div>
+          <div class="upg-icon">${getPowerIconSvg(power.id)}</div>
           <div class="upg-body">
-            <div class="upg-head">
-              <span class="upg-name">${power.name}</span>
-              <span class="upg-lvl">TEK KULLANIM</span>
-            </div>
-            <div class="upg-desc">${formatRichEffectHtml(power.shortDesc)}</div>
+            <div class="upg-name">${power.name}</div>
+            <div class="upg-desc">${COMPACT_POWER_HINTS[power.id] ?? power.shortDesc}</div>
           </div>
           <button type="button" class="upg-buy-btn" ${disabled ? 'disabled' : ''}>
             ${btnLabel}
@@ -253,7 +241,7 @@ export class ShopModalController {
       });
     }
 
-    // Owned Jokers strip — hidden until you own >= 1 Joker to keep Shop 1 ultra-clean!
+    // Compact 1-row Owned Jokers strip
     if (state.jokers.length === 0) {
       this.ownedWrapEl.hidden = true;
     } else {
@@ -263,9 +251,6 @@ export class ShopModalController {
 
       state.jokers.forEach((joker, idx) => {
         const sellVal = getJokerSellValue(joker, state.jokerMemory);
-        const livePip = joker.getLivePip
-          ? ` (${joker.getLivePip(state.jokerMemory[joker.id] ?? 0)})`
-          : '';
         const artUrl = getJokerArtDataUrl(joker.id);
         const item = document.createElement('div');
         item.className = `shop-owned-chip rarity-${joker.rarity}`;
@@ -274,10 +259,7 @@ export class ShopModalController {
           getJokerLiveDescription(joker, state.jokerMemory)
         );
         item.innerHTML = `
-          <div class="soc-info">
-            <img class="soc-thumb" src="${artUrl}" alt="${joker.name}" />
-            <span class="soc-name">${joker.name}${livePip}</span>
-          </div>
+          <img class="soc-thumb" src="${artUrl}" alt="${joker.name}" />
           <div class="soc-btns">
             <button type="button" class="soc-btn" data-act="left" title="Sola al" ${idx === 0 ? 'disabled' : ''}>◀</button>
             <button type="button" class="soc-btn" data-act="right" title="Sağa al" ${idx === state.jokers.length - 1 ? 'disabled' : ''}>▶</button>
@@ -299,15 +281,15 @@ export class ShopModalController {
       });
     }
 
-    this.rerollBtnEl.textContent = `↻ YENİLE ($${shop.rerollCost})`;
+    this.rerollBtnEl.textContent = `YENİLE ($${shop.rerollCost})`;
     this.rerollBtnEl.disabled = state.gold < shop.rerollCost;
 
     if (shop.upcomingBoss) {
       this.nextBtnEl.classList.add('boss-next');
-      this.nextBtnEl.textContent = `BOSS TURU ${nextRound} BAŞLA ⚔`;
+      this.nextBtnEl.textContent = `BOSS TURU ${nextRound} →`;
     } else {
       this.nextBtnEl.classList.remove('boss-next');
-      this.nextBtnEl.textContent = `TUR ${nextRound} BAŞLA (${nextTarget.toLocaleString('tr-TR')}) →`;
+      this.nextBtnEl.textContent = `TUR ${nextRound} (${nextTarget.toLocaleString('tr-TR')}) →`;
     }
   }
 }

@@ -7,6 +7,7 @@ import {
   VICTORY_ROUND,
 } from '../core/run';
 import { getJokerArtDataUrl } from '../jokers/art';
+import { getBossIconSvg, UI_ICONS } from './icons';
 
 function req<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id);
@@ -53,8 +54,6 @@ export class OverlaysController {
   private readonly reBestMoveEl: HTMLElement;
   private readonly reLinesEl: HTMLElement;
   private readonly reStreakEl: HTMLElement;
-  private readonly reGoldEl: HTMLElement;
-  private readonly reBossesEl: HTMLElement;
   private readonly reJokersSectionEl: HTMLElement;
   private readonly reJokersListEl: HTMLElement;
   private readonly endlessBtnEl: HTMLButtonElement;
@@ -84,6 +83,11 @@ export class OverlaysController {
     this.helpOverlayEl = req('help-overlay');
     this.helpCloseBtnEl = req<HTMLButtonElement>('btn-help-close');
 
+    // Hydrate crisp vector icons inside Help modal
+    req('help-ico-1').innerHTML = UI_ICONS.grid;
+    req('help-ico-2').innerHTML = UI_ICONS.formula;
+    req('help-ico-3').innerHTML = UI_ICONS.cards;
+
     this.endOverlayEl = req('run-end-overlay');
     this.endCardEl = req('run-end-card');
     this.reEyebrowEl = req('re-eyebrow');
@@ -93,8 +97,6 @@ export class OverlaysController {
     this.reBestMoveEl = req('re-best-move');
     this.reLinesEl = req('re-lines');
     this.reStreakEl = req('re-streak');
-    this.reGoldEl = req('re-gold');
-    this.reBossesEl = req('re-bosses');
     this.reJokersSectionEl = req('re-jokers-section');
     this.reJokersListEl = req('re-jokers-list');
     this.endlessBtnEl = req<HTMLButtonElement>('btn-endless');
@@ -172,7 +174,7 @@ export class OverlaysController {
       btn.innerHTML = `
         <div class="so-top">
           <span class="so-name">${stake.name}</span>
-          <span class="so-badge">${stake.id === activeStake ? 'AKTİF • YENİLE' : 'BAŞLAT'}</span>
+          <span class="so-badge">${stake.id === activeStake ? 'AKTİF' : 'BAŞLAT'}</span>
         </div>
         <p class="so-desc">${stake.description}</p>
       `;
@@ -200,9 +202,9 @@ export class OverlaysController {
     this.bossIntroVisible = true;
     const isFinal = round === VICTORY_ROUND;
     this.biEyebrowEl.textContent = isFinal
-      ? `FİNAL BOSS • TUR ${round}`
-      : `BOSS TURU • TUR ${round}`;
-    this.biIconEl.textContent = boss.icon;
+      ? `FİNAL BOSS · TUR ${round}`
+      : `BOSS TURU · TUR ${round}`;
+    this.biIconEl.innerHTML = getBossIconSvg(boss.id);
     this.biTitleEl.textContent = boss.title;
     this.biDescEl.textContent = boss.description;
     this.biTargetEl.textContent = targetScore.toLocaleString('tr-TR');
@@ -233,36 +235,34 @@ export class OverlaysController {
     this.endCardEl.classList.toggle('defeat', !isVictory);
 
     if (isVictory) {
-      this.reEyebrowEl.textContent = `${stakeName} BAHİS • FİNAL BOSS YENİLDİ`;
+      this.reEyebrowEl.textContent = `${stakeName} · FİNAL BOSS YENİLDİ`;
       this.reTitleEl.textContent = 'ZAFER!';
       this.reSubtitleEl.textContent =
-        "Gridatro run'ını tamamladın! İstersen Mağaza'dan güçlenip Sonsuz Mod'da rekorunu zorlayabilirsin.";
+        "Run tamamlandı. İstersen Sonsuz Mod'da rekorunu zorla.";
       this.reSubtitleEl.hidden = false;
       this.endlessBtnEl.hidden = false;
-      this.endlessBtnEl.textContent = `SONSUZ MODA DEVAM ET (TUR ${state.round + 1}) →`;
-      this.playAgainBtnEl.textContent = 'YENİ RUN BAŞLAT';
+      this.endlessBtnEl.textContent = `SONSUZ MOD (TUR ${state.round + 1}) →`;
+      this.playAgainBtnEl.textContent = 'YENİ RUN';
     } else {
       const reasonText =
         state.loseReason === 'out_of_hands'
-          ? 'EL HAKKI BİTTİ — HEDEF SKORA ULAŞILAMADI'
-          : 'TAHTADA GEÇERLİ HAMLE KALMADI';
+          ? 'EL HAKKI BİTTİ'
+          : 'GEÇERLİ HAMLE KALMADI';
       this.reEyebrowEl.textContent = state.endlessMode
-        ? `SONSUZ MOD • ${reasonText}`
-        : `${stakeName} BAHİS • ${reasonText}`;
+        ? `SONSUZ · ${reasonText}`
+        : `${stakeName} · ${reasonText}`;
       this.reTitleEl.textContent = 'RUN BİTTİ';
-      this.reSubtitleEl.textContent = `Tur ${state.round} hedefi: ${state.roundScore.toLocaleString('tr-TR')} / ${state.targetScore.toLocaleString('tr-TR')}`;
+      this.reSubtitleEl.textContent = `Tur ${state.round}: ${state.roundScore.toLocaleString('tr-TR')} / ${state.targetScore.toLocaleString('tr-TR')}`;
       this.reSubtitleEl.hidden = false;
       this.endlessBtnEl.hidden = true;
       this.playAgainBtnEl.textContent = 'TEKRAR DENE';
     }
 
-    this.reRoundEl.textContent = `TUR ${state.round}`;
+    this.reRoundEl.textContent = `T${state.round}`;
     this.reBestMoveEl.textContent =
       state.stats.bestSingleMoveScore.toLocaleString('tr-TR');
     this.reLinesEl.textContent = String(state.stats.totalLinesCleared);
     this.reStreakEl.textContent = `×${state.maxStreak}`;
-    this.reGoldEl.textContent = `$${state.stats.totalGoldEarned}`;
-    this.reBossesEl.textContent = String(state.stats.bossesDefeated);
 
     if (state.jokers.length > 0) {
       this.reJokersSectionEl.hidden = false;
@@ -284,7 +284,6 @@ export class OverlaysController {
         const artUrl = getJokerArtDataUrl(joker.id);
         const chip = document.createElement('div');
         chip.className = `re-joker-chip${isMvp ? ' mvp' : ''}`;
-        chip.style.setProperty('--joker-accent', joker.accentColor);
         chip.innerHTML = `
           <img class="re-jc-thumb" src="${artUrl}" alt="${joker.name}" />
           <span class="re-jc-name">${joker.name}</span>

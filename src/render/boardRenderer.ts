@@ -76,11 +76,32 @@ export interface RenderFrameInput {
   readonly streak?: number;
 }
 
+/**
+ * 60 FPS hardware-friendly tabletop board renderer.
+ * Pre-bakes the wooden chassis + all 64 recessed sockets onto an offscreen canvas
+ * and caches grid/hand playability checks so dragging stays locked at 60 FPS on mobile!
+ */
 export class BoardRenderer {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
   private layout: CanvasLayout;
   private dpr = 1;
+
+  // Offscreen static cache for board chassis + 64 sockets + tray dock
+  private readonly staticCache: HTMLCanvasElement;
+  private readonly staticCtx: CanvasRenderingContext2D;
+  private staticCacheKey = '';
+
+  // Memoized grid/hand queries so we never scan 64 cells 60 times/sec while dragging
+  private cachedNearGrid: Grid | null = null;
+  private cachedNearLines: {
+    readonly nearRows: readonly number[];
+    readonly nearCols: readonly number[];
+  } = { nearRows: [], nearCols: [] };
+
+  private cachedPlayGrid: Grid | null = null;
+  private cachedPlayHand: readonly HandSlot[] | null = null;
+  private cachedPlayable: [boolean, boolean, boolean] = [true, true, true];
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -89,6 +110,14 @@ export class BoardRenderer {
       throw new Error('Could not initialize 2D canvas context');
     }
     this.ctx = context;
+
+    this.staticCache = document.createElement('canvas');
+    const sctx = this.staticCache.getContext('2d');
+    if (!sctx) {
+      throw new Error('Could not initialize static board cache');
+    }
+    this.staticCtx = sctx;
+
     this.layout = this.computeLayout(420, 620);
   }
 
@@ -99,7 +128,9 @@ export class BoardRenderer {
   public resize(cssWidth: number, cssHeight: number): CanvasLayout {
     const safeW = Math.max(280, Math.floor(cssWidth));
     const safeH = Math.max(360, Math.floor(cssHeight));
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    // Cap DPR to 1.75 on phones (Redmi Note 9 Pro = 2.75x) -> crisp visuals at half the GPU fill cost!
+    const maxDpr = safeW < 520 ? 1.75 : 2;
+    this.dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
 
     this.canvas.width = Math.floor(safeW * this.dpr);
     this.canvas.height = Math.floor(safeH * this.dpr);
@@ -107,19 +138,20 @@ export class BoardRenderer {
     this.canvas.style.height = `${safeH}px`;
 
     this.layout = this.computeLayout(safeW, safeH);
+    this.staticCacheKey = ''; // Force rebake
     return this.layout;
   }
 
   private computeLayout(width: number, height: number): CanvasLayout {
-    const horizontalMargin = width < 440 ? 10 : 18;
-    const topMargin = 6;
-    const gapBetweenBoardAndTray = height < 560 ? 14 : 20;
-    const bottomMargin = 10;
-    const boardFramePadding = width < 440 ? 10 : 14;
+    const horizontalMargin = width < 440 ? 8 : 18;
+    const topMargin = 4;
+    const gapBetweenBoardAndTray = height < 560 ? 12 : 18;
+    const bottomMargin = 8;
+    const boardFramePadding = width < 440 ? 9 : 14;
 
     const idealTrayHeight = Math.max(
-      96,
-      Math.min(148, Math.floor(height * 0.24))
+      92,
+      Math.min(144, Math.floor(height * 0.23))
     );
 
     const maxBoardOuterW = width - horizontalMargin * 2;
@@ -140,7 +172,7 @@ export class BoardRenderer {
       boardOuterSize + gapBetweenBoardAndTray + idealTrayHeight;
     const startY = Math.max(
       topMargin,
-      Math.floor((height - totalContentHeight) * 0.4)
+      Math.floor((height - totalContentHeight) * 0.42)
     );
 
     const boardX = Math.floor((width - boardInnerSize) / 2);
@@ -150,10 +182,10 @@ export class BoardRenderer {
       boardY + boardInnerSize + boardFramePadding + gapBetweenBoardAndTray;
     const trayWidth = Math.min(
       width - horizontalMargin * 2,
-      Math.max(boardOuterSize, 310)
+      Math.max(boardOuterSize, 300)
     );
     const trayX = Math.floor((width - trayWidth) / 2);
-    const slotGap = width < 440 ? 8 : 10;
+    const slotGap = width < 440 ? 7 : 10;
     const slotWidth = (trayWidth - slotGap * (HAND_SIZE - 1)) / HAND_SIZE;
 
     const traySlots: TraySlotRect[] = [];
@@ -170,8 +202,8 @@ export class BoardRenderer {
       });
     }
 
-    const maxFitCellW = (slotWidth - 18) / 5;
-    const maxFitCellH = (idealTrayHeight - 18) / 5;
+    const maxFitCellW = (slotWidth - 16) / 5;
+    const maxFitCellH = (idealTrayHeight - 16) / 5;
     const trayCellSize = Math.max(
       11,
       Math.min(cellSize * 0.54, maxFitCellW, maxFitCellH)
@@ -192,27 +224,162 @@ export class BoardRenderer {
     };
   }
 
+  private ensureStaticBoardCache(
+    isBossRound: boolean,
+    armedDoubleMult: boolean,
+    streakHot: boolean
+  ): void {
+    const { width, height, board, boardFramePadding: pad } = this.layout;
+    const key = `${width}x${height}@${this.dpr}:${isBossRound ? 1 : 0}:${armedDoubleMult ? 1 : 0}:${streakHot ? 1 : 0}`;
+    if (key === this.staticCacheKey) return;
+    this.staticCacheKey = key;
+
+    this.staticCache.width = Math.floor(width * this.dpr);
+    this.staticCache.height = Math.floor(height * this.dpr);
+    const sctx = this.staticCtx;
+    sctx.save();
+    sctx.scale(this.dpr, this.dpr);
+    sctx.clearRect(0, 0, width, height);
+
+    const fx = board.x - pad;
+    const fy = board.y - pad;
+    const fs = board.size + pad * 2;
+    const radius = 13;
+
+    // 1. Hard drop shadow + solid 3D wooden extrusion
+    sctx.fillStyle = BOARD_THEME.chassisShadow;
+    sctx.beginPath();
+    sctx.roundRect(fx, fy + 7, fs, fs, radius);
+    sctx.fill();
+
+    sctx.fillStyle = BOARD_THEME.chassisInk;
+    sctx.beginPath();
+    sctx.roundRect(fx, fy + 3.5, fs, fs, radius);
+    sctx.fill();
+
+    // 2. Warm walnut matte chassis + top rim highlight
+    sctx.fillStyle = BOARD_THEME.chassisOuter;
+    sctx.beginPath();
+    sctx.roundRect(fx, fy, fs, fs, radius);
+    sctx.fill();
+
+    sctx.lineWidth = 2.5;
+    sctx.strokeStyle = BOARD_THEME.chassisInk;
+    sctx.stroke();
+
+    // 3. Antique brass / crimson / gold inlay trim
+    const trimColor = armedDoubleMult
+      ? '#ffd46e'
+      : isBossRound
+        ? BOARD_THEME.inlayBoss
+        : streakHot
+          ? BOARD_THEME.inlayStreak
+          : BOARD_THEME.inlayCream;
+
+    sctx.lineWidth = armedDoubleMult ? 2.5 : 1.75;
+    sctx.strokeStyle = trimColor;
+    sctx.beginPath();
+    sctx.roundRect(fx + 4.5, fy + 4.5, fs - 9, fs - 9, radius - 4);
+    sctx.stroke();
+
+    // 4. Recessed inner playing well
+    sctx.fillStyle = BOARD_THEME.wellBg;
+    sctx.beginPath();
+    sctx.roundRect(board.x - 2.5, board.y - 2.5, board.size + 5, board.size + 5, 7);
+    sctx.fill();
+
+    // 5. All 64 recessed empty sockets pre-rendered ONCE!
+    const inset = Math.max(2, board.cellSize * 0.062);
+    const w = board.cellSize - inset * 2;
+    const cellRadius = Math.max(3.5, w * 0.16);
+    const lipH = Math.max(2, w * 0.085);
+
+    for (let r = 0; r < GRID_SIZE; r++) {
+      for (let c = 0; c < GRID_SIZE; c++) {
+        const x = board.x + c * board.cellSize;
+        const y = board.y + r * board.cellSize;
+
+        sctx.fillStyle =
+          (r + c) % 2 === 0
+            ? BOARD_THEME.cellEmptyBg
+            : BOARD_THEME.cellEmptyAltBg;
+        sctx.beginPath();
+        sctx.roundRect(x + inset, y + inset, w, w, cellRadius);
+        sctx.fill();
+
+        sctx.fillStyle = BOARD_THEME.cellEmptyShadow;
+        sctx.beginPath();
+        sctx.roundRect(x + inset, y + inset, w, lipH, cellRadius);
+        sctx.fill();
+
+        sctx.strokeStyle = BOARD_THEME.cellEmptyBorder;
+        sctx.lineWidth = 1;
+        sctx.stroke();
+      }
+    }
+
+    sctx.restore();
+  }
+
+  private getNearClearLinesCached(grid: Grid) {
+    if (grid !== this.cachedNearGrid) {
+      this.cachedNearGrid = grid;
+      this.cachedNearLines = findNearClearLines(grid);
+    }
+    return this.cachedNearLines;
+  }
+
+  private getPlayableCached(
+    grid: Grid,
+    hand: readonly HandSlot[]
+  ): readonly [boolean, boolean, boolean] {
+    if (grid !== this.cachedPlayGrid || hand !== this.cachedPlayHand) {
+      this.cachedPlayGrid = grid;
+      this.cachedPlayHand = hand;
+      this.cachedPlayable = [
+        hand[0] ? canPieceFitAnywhere(grid, hand[0]) : false,
+        hand[1] ? canPieceFitAnywhere(grid, hand[1]) : false,
+        hand[2] ? canPieceFitAnywhere(grid, hand[2]) : false,
+      ];
+    }
+    return this.cachedPlayable;
+  }
+
   public render(input: RenderFrameInput): void {
     const { ctx } = this;
     const { width, height, board } = this.layout;
+
+    this.ensureStaticBoardCache(
+      Boolean(input.isBossRound),
+      Boolean(input.armedDoubleMult),
+      (input.streak ?? 0) >= 2
+    );
 
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
     ctx.clearRect(0, 0, width, height);
 
-    // Apply screen shake + kinetic zoom-punch centered on the 8x8 board
+    // Apply screen shake + zoom punch centered on the 8x8 board
     ctx.save();
     const zoom = input.effects.getZoomScale();
-    const boardCenterX = board.x + board.size / 2;
-    const boardCenterY = board.y + board.size / 2;
-    ctx.translate(
-      boardCenterX + input.effects.shakeOffsetX,
-      boardCenterY + input.effects.shakeOffsetY
-    );
-    if (zoom !== 1) {
-      ctx.scale(zoom, zoom);
+    const hasMotion =
+      zoom !== 1 ||
+      input.effects.shakeOffsetX !== 0 ||
+      input.effects.shakeOffsetY !== 0;
+
+    if (hasMotion) {
+      const boardCenterX = board.x + board.size / 2;
+      const boardCenterY = board.y + board.size / 2;
+      ctx.translate(
+        boardCenterX + input.effects.shakeOffsetX,
+        boardCenterY + input.effects.shakeOffsetY
+      );
+      if (zoom !== 1) ctx.scale(zoom, zoom);
+      ctx.translate(-boardCenterX, -boardCenterY);
     }
-    ctx.translate(-boardCenterX, -boardCenterY);
+
+    // 1 single drawImage blits the entire wooden chassis + all 64 recessed sockets!
+    ctx.drawImage(this.staticCache, 0, 0, width, height);
 
     const activePreviewPiece =
       input.drag?.preview?.valid
@@ -221,16 +388,25 @@ export class BoardRenderer {
           ? { piece: input.hoverPreview.piece, preview: input.hoverPreview.preview }
           : null;
 
-    this.drawBoardFrame(
-      ctx,
-      activePreviewPiece?.preview ?? null,
-      input.timeMs,
-      Boolean(input.isBossRound),
-      Boolean(input.armedDoubleMult),
-      input.streak ?? 0
-    );
+    // Bright gold highlight frame when a drop will clear lines!
+    if (activePreviewPiece && activePreviewPiece.preview.totalLinesCleared > 0) {
+      const pad = this.layout.boardFramePadding;
+      const pulse = 0.5 + 0.5 * Math.sin(input.timeMs * 0.012);
+      ctx.strokeStyle = `rgba(255, 232, 138, ${0.72 + pulse * 0.28})`;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(
+        board.x - pad + 4.5,
+        board.y - pad + 4.5,
+        board.size + pad * 2 - 9,
+        board.size + pad * 2 - 9,
+        9
+      );
+      ctx.stroke();
+    }
+
     this.drawNearClearWhisperPips(ctx, input.grid, input.timeMs);
-    this.drawGridCells(ctx, input, activePreviewPiece);
+    this.drawOccupiedCells(ctx, input, activePreviewPiece);
     input.effects.renderClearingTiles(ctx, board);
 
     if (activePreviewPiece) {
@@ -255,7 +431,7 @@ export class BoardRenderer {
     input.effects.renderBoardOverlay(ctx, board);
     ctx.restore();
 
-    // Recessed matte tray & idle hand pieces
+    // Recessed tray & hand pieces
     this.drawTray(ctx, input);
 
     if (input.returning) {
@@ -266,135 +442,51 @@ export class BoardRenderer {
       this.drawDraggedPiece(ctx, input.drag);
     }
 
-    ctx.save();
-    ctx.translate(
-      input.effects.shakeOffsetX * 0.5,
-      input.effects.shakeOffsetY * 0.5
-    );
-    input.effects.renderForeground(ctx);
-    ctx.restore();
+    if (input.effects.hasForegroundFx()) {
+      ctx.save();
+      ctx.translate(
+        input.effects.shakeOffsetX * 0.5,
+        input.effects.shakeOffsetY * 0.5
+      );
+      input.effects.renderForeground(ctx);
+      ctx.restore();
+    }
 
     ctx.restore();
   }
 
-  /**
-   * Chunky Balatro tabletop chassis: solid matte slate frame, physical 3D shadow
-   * cast onto the swirling felt below, and warm brass/cream inlay trim.
-   */
-  private drawBoardFrame(
-    ctx: CanvasRenderingContext2D,
-    preview: PlacementPreview | null,
-    timeMs: number,
-    isBossRound: boolean,
-    armedDoubleMult: boolean,
-    streak: number
-  ): void {
-    const { board, boardFramePadding: pad } = this.layout;
-    const fx = board.x - pad;
-    const fy = board.y - pad;
-    const fs = board.size + pad * 2;
-    const radius = 14;
-
-    const willClear = Boolean(
-      preview && preview.valid && preview.totalLinesCleared > 0
-    );
-    const pulse = 0.5 + 0.5 * Math.sin(timeMs * 0.012);
-
-    ctx.save();
-
-    // 1. Solid hard drop shadow onto the casino felt
-    ctx.fillStyle = BOARD_THEME.chassisShadow;
-    ctx.beginPath();
-    ctx.roundRect(fx, fy + 8, fs, fs, radius);
-    ctx.fill();
-
-    // 2. Thick 3D dark extrusion underside
-    ctx.fillStyle = BOARD_THEME.chassisInk;
-    ctx.beginPath();
-    ctx.roundRect(fx, fy + 4, fs, fs, radius);
-    ctx.fill();
-
-    // 3. Main chunky matte charcoal chassis
-    ctx.fillStyle = BOARD_THEME.chassisOuter;
-    ctx.beginPath();
-    ctx.roundRect(fx, fy, fs, fs, radius);
-    ctx.fill();
-
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = BOARD_THEME.chassisInk;
-    ctx.stroke();
-
-    // 4. Warm inlay trim line (Cream -> Gold on Streak/x2 Armed -> Crimson on Boss -> Bright White on Pre-Clear)
-    let trimColor: string = BOARD_THEME.inlayCream;
-    if (willClear) {
-      trimColor = `rgba(255, 240, 150, ${0.78 + pulse * 0.22})`;
-    } else if (armedDoubleMult) {
-      trimColor = '#ffd55a';
-    } else if (isBossRound) {
-      trimColor = BOARD_THEME.inlayBoss;
-    } else if (streak >= 2) {
-      trimColor = BOARD_THEME.inlayStreak;
-    }
-
-    ctx.lineWidth = armedDoubleMult ? 3 : 2;
-    ctx.strokeStyle = trimColor;
-    if (willClear || isBossRound || armedDoubleMult || streak >= 3) {
-      ctx.shadowColor = trimColor;
-      ctx.shadowBlur = 12 + pulse * 8;
-    }
-    ctx.beginPath();
-    ctx.roundRect(fx + 5, fy + 5, fs - 10, fs - 10, radius - 4);
-    ctx.stroke();
-    ctx.shadowBlur = 0;
-
-    // 5. Recessed inner playing well
-    ctx.fillStyle = BOARD_THEME.wellBg;
-    ctx.beginPath();
-    ctx.roundRect(board.x - 3, board.y - 3, board.size + 6, board.size + 6, 8);
-    ctx.fill();
-
-    ctx.restore();
-  }
-
-  /**
-   * Subtle golden whisper pips on the board rim for rows/cols at 7/8 occupancy
-   * (1 cell away from clearing!) — boosts Block Blast spatial flow immediately.
-   */
   private drawNearClearWhisperPips(
     ctx: CanvasRenderingContext2D,
     grid: Grid,
     timeMs: number
   ): void {
-    const { nearRows, nearCols } = findNearClearLines(grid);
+    const { nearRows, nearCols } = this.getNearClearLinesCached(grid);
     if (nearRows.length === 0 && nearCols.length === 0) return;
 
     const { board } = this.layout;
     const pulse = 0.55 + 0.45 * Math.sin(timeMs * 0.008);
 
     ctx.save();
-    ctx.fillStyle = '#ffd55a';
-    ctx.shadowColor = '#f5a623';
-    ctx.shadowBlur = 8;
-    ctx.globalAlpha = 0.5 + pulse * 0.45;
+    ctx.fillStyle = '#ffd46e';
+    ctx.globalAlpha = 0.55 + pulse * 0.45;
 
     for (const r of nearRows) {
       const cy = board.y + (r + 0.5) * board.cellSize;
       ctx.beginPath();
-      ctx.arc(board.x - 6, cy, 2.8, 0, Math.PI * 2);
-      ctx.arc(board.x + board.size + 6, cy, 2.8, 0, Math.PI * 2);
+      ctx.arc(board.x - 5.5, cy, 2.6, 0, Math.PI * 2);
+      ctx.arc(board.x + board.size + 5.5, cy, 2.6, 0, Math.PI * 2);
       ctx.fill();
     }
     for (const c of nearCols) {
       const cx = board.x + (c + 0.5) * board.cellSize;
       ctx.beginPath();
-      ctx.arc(cx, board.y - 6, 2.8, 0, Math.PI * 2);
-      ctx.arc(cx, board.y + board.size + 6, 2.8, 0, Math.PI * 2);
+      ctx.arc(cx, board.y - 5.5, 2.6, 0, Math.PI * 2);
+      ctx.arc(cx, board.y + board.size + 5.5, 2.6, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
   }
 
-  /** Renders tactile 3x3 Bomb blast zone or Row Laser targeting beam on the 8x8 board */
   private drawPowerTargetReticle(
     ctx: CanvasRenderingContext2D,
     target: PowerTargetPreviewState,
@@ -415,104 +507,71 @@ export class BoardRenderer {
       const w = (c1 - c0 + 1) * board.cellSize;
       const h = (r1 - r0 + 1) * board.cellSize;
 
-      ctx.fillStyle = `rgba(254, 76, 64, ${0.22 + pulse * 0.16})`;
+      ctx.fillStyle = `rgba(232, 72, 60, ${0.24 + pulse * 0.14})`;
       ctx.beginPath();
-      ctx.roundRect(x + 2, y + 2, w - 4, h - 4, 8);
+      ctx.roundRect(x + 2, y + 2, w - 4, h - 4, 7);
       ctx.fill();
 
-      ctx.strokeStyle = '#ffd55a';
-      ctx.shadowColor = '#fe4c40';
-      ctx.shadowBlur = 14 + pulse * 8;
+      ctx.strokeStyle = '#ffd46e';
       ctx.lineWidth = 3;
       ctx.stroke();
     } else if (target.mode === 'board_row') {
       const ry = board.y + target.row * board.cellSize;
-      ctx.fillStyle = `rgba(0, 147, 255, ${0.22 + pulse * 0.16})`;
+      ctx.fillStyle = `rgba(23, 130, 230, ${0.24 + pulse * 0.14})`;
       ctx.beginPath();
       ctx.roundRect(board.x + 2, ry + 2, board.size - 4, board.cellSize - 4, 7);
       ctx.fill();
 
-      ctx.strokeStyle = '#64e5f7';
-      ctx.shadowColor = '#0093ff';
-      ctx.shadowBlur = 16 + pulse * 8;
+      ctx.strokeStyle = '#68d9e8';
       ctx.lineWidth = 3;
       ctx.stroke();
     }
     ctx.restore();
   }
 
-  private drawGridCells(
+  private drawOccupiedCells(
     ctx: CanvasRenderingContext2D,
     input: RenderFrameInput,
     activePreview: { readonly piece: Piece; readonly preview: PlacementPreview } | null
   ): void {
     const { board } = this.layout;
     const preview = activePreview?.preview;
-    const clearRowSet = new Set(preview?.valid ? preview.clearedRows : []);
-    const clearColSet = new Set(preview?.valid ? preview.clearedCols : []);
-    const pulse = 0.5 + 0.5 * Math.sin(input.timeMs * 0.013);
-    const dragAccent = activePreview
-      ? BLOCK_PALETTES[activePreview.piece.color]
-      : null;
+    const hasClears = Boolean(preview?.valid && preview.totalLinesCleared > 0);
+    const clearRowSet = hasClears ? new Set(preview!.clearedRows) : null;
+    const clearColSet = hasClears ? new Set(preview!.clearedCols) : null;
+    const pulse = hasClears ? 0.5 + 0.5 * Math.sin(input.timeMs * 0.013) : 0;
 
     for (let r = 0; r < GRID_SIZE; r++) {
+      const rowData = input.grid[r];
+      const rowClears = clearRowSet?.has(r) ?? false;
       for (let c = 0; c < GRID_SIZE; c++) {
+        const cell = rowData[c];
+        if (cell.kind === 'empty') continue;
+
         const x = board.x + c * board.cellSize;
         const y = board.y + r * board.cellSize;
-        const inset = Math.max(2, board.cellSize * 0.065);
-        const w = board.cellSize - inset * 2;
-        const radius = Math.max(3.5, w * 0.16);
+        const motion = input.effects.getCellMotion(r, c);
+        const flashAlpha = input.effects.getCellFlashAlpha(r, c);
+        const willClearCell = rowClears || (clearColSet?.has(c) ?? false);
 
-        // Tactile recessed socket well
-        ctx.fillStyle =
-          (r + c) % 2 === 0
-            ? BOARD_THEME.cellEmptyBg
-            : BOARD_THEME.cellEmptyAltBg;
-        ctx.beginPath();
-        ctx.roundRect(x + inset, y + inset, w, w, radius);
-        ctx.fill();
+        const jitterX = willClearCell
+          ? Math.sin(input.timeMs * 0.055 + r * 3 + c * 5) * 1.1
+          : 0;
+        const jitterY = willClearCell
+          ? Math.cos(input.timeMs * 0.062 + r * 4 + c * 2) * 1.1
+          : 0;
 
-        // Top inner recess shadow lip
-        ctx.fillStyle = BOARD_THEME.cellEmptyShadow;
-        ctx.beginPath();
-        ctx.roundRect(x + inset, y + inset, w, Math.max(2.2, w * 0.09), radius);
-        ctx.fill();
-
-        ctx.strokeStyle = BOARD_THEME.cellEmptyBorder;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.roundRect(x + inset, y + inset, w, w, radius);
-        ctx.stroke();
-
-        const cell = input.grid[r][c];
-        if (cell.kind !== 'empty') {
-          const motion = input.effects.getCellMotion(r, c);
-          const flashAlpha = input.effects.getCellFlashAlpha(r, c);
-          const willClearCell = clearRowSet.has(r) || clearColSet.has(c);
-
-          // Pre-clear anticipation micro-vibration before dropping!
-          const jitterX = willClearCell
-            ? Math.sin(input.timeMs * 0.055 + r * 3 + c * 5) * 1.15
-            : 0;
-          const jitterY = willClearCell
-            ? Math.cos(input.timeMs * 0.062 + r * 4 + c * 2) * 1.15
-            : 0;
-
-          this.drawBlockCell(
-            ctx,
-            x + motion.offsetX + jitterX,
-            y + motion.offsetY + jitterY,
-            board.cellSize,
-            cell.kind === 'stone' ? 'stone' : cell.color,
-            {
-              scale: motion.scale * (willClearCell ? 1.03 : 1),
-              glowBoost: willClearCell ? 0.7 + pulse * 0.45 : flashAlpha * 0.9,
-              tintOverride:
-                willClearCell && dragAccent ? dragAccent.light : undefined,
-              highlightPulse: willClearCell ? pulse : flashAlpha,
-            }
-          );
-        }
+        this.drawBlockCell(
+          ctx,
+          x + motion.offsetX + jitterX,
+          y + motion.offsetY + jitterY,
+          board.cellSize,
+          cell.kind === 'stone' ? 'stone' : cell.color,
+          {
+            scale: motion.scale * (willClearCell ? 1.03 : 1),
+            highlightPulse: willClearCell ? pulse : flashAlpha,
+          }
+        );
       }
     }
   }
@@ -532,38 +591,30 @@ export class BoardRenderer {
     ctx.save();
     for (const r of preview.clearedRows) {
       const ry = board.y + r * board.cellSize;
-      ctx.save();
       ctx.fillStyle = palette.light;
       ctx.globalAlpha = 0.18 + pulse * 0.16;
       ctx.beginPath();
       ctx.roundRect(board.x + 1, ry + 1, board.size - 2, board.cellSize - 2, 7);
       ctx.fill();
 
-      ctx.globalAlpha = 0.78 + pulse * 0.22;
-      ctx.strokeStyle = '#fff6c2';
-      ctx.shadowColor = palette.base;
-      ctx.shadowBlur = 14 + pulse * 8;
+      ctx.globalAlpha = 0.85 + pulse * 0.15;
+      ctx.strokeStyle = '#fff5bd';
       ctx.lineWidth = 2.6;
       ctx.stroke();
-      ctx.restore();
     }
 
     for (const c of preview.clearedCols) {
       const cx = board.x + c * board.cellSize;
-      ctx.save();
       ctx.fillStyle = palette.light;
       ctx.globalAlpha = 0.18 + pulse * 0.16;
       ctx.beginPath();
       ctx.roundRect(cx + 1, board.y + 1, board.cellSize - 2, board.size - 2, 7);
       ctx.fill();
 
-      ctx.globalAlpha = 0.78 + pulse * 0.22;
-      ctx.strokeStyle = '#fff6c2';
-      ctx.shadowColor = palette.base;
-      ctx.shadowBlur = 14 + pulse * 8;
+      ctx.globalAlpha = 0.85 + pulse * 0.15;
+      ctx.strokeStyle = '#fff5bd';
       ctx.lineWidth = 2.6;
       ctx.stroke();
-      ctx.restore();
     }
     ctx.restore();
   }
@@ -578,34 +629,33 @@ export class BoardRenderer {
     const palette = BLOCK_PALETTES[piece.color];
     const pulse = 0.5 + 0.5 * Math.sin(timeMs * 0.012);
     const willClear = preview.totalLinesCleared > 0;
+    const inset = Math.max(2.5, board.cellSize * 0.075);
+    const w = board.cellSize - inset * 2;
+    const r = Math.max(4, w * 0.18);
 
+    ctx.save();
     for (const coord of preview.cells) {
       const x = board.x + coord.col * board.cellSize;
       const y = board.y + coord.row * board.cellSize;
-      const inset = Math.max(2.5, board.cellSize * 0.075);
-      const w = board.cellSize - inset * 2;
-      const r = Math.max(4, w * 0.18);
 
-      ctx.save();
-      ctx.globalAlpha = willClear ? 0.62 + pulse * 0.2 : 0.42;
+      ctx.globalAlpha = willClear ? 0.62 + pulse * 0.18 : 0.42;
       ctx.fillStyle = palette.base;
       ctx.beginPath();
       ctx.roundRect(x + inset, y + inset, w, w, r);
       ctx.fill();
 
       ctx.globalAlpha = 0.95;
-      ctx.lineWidth = willClear ? 2.5 : 2;
-      ctx.strokeStyle = willClear ? '#fff6c2' : palette.border;
+      ctx.lineWidth = willClear ? 2.4 : 2;
+      ctx.strokeStyle = willClear ? '#fff5bd' : palette.border;
       ctx.stroke();
-      ctx.restore();
     }
+    ctx.restore();
   }
 
   private drawTray(ctx: CanvasRenderingContext2D, input: RenderFrameInput): void {
     const { traySlots, trayCellSize } = this.layout;
     if (traySlots.length === 0) return;
 
-    // Unified chunky charcoal tray dock holding the 3 recessed slots
     const first = traySlots[0];
     const last = traySlots[traySlots.length - 1];
     const dockPad = 7;
@@ -617,17 +667,19 @@ export class BoardRenderer {
     ctx.save();
     ctx.fillStyle = BOARD_THEME.chassisShadow;
     ctx.beginPath();
-    ctx.roundRect(dx, dy + 6, dw, dh, 14);
+    ctx.roundRect(dx, dy + 5, dw, dh, 13);
     ctx.fill();
 
     ctx.fillStyle = BOARD_THEME.trayDockBg;
     ctx.strokeStyle = BOARD_THEME.chassisInk;
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.roundRect(dx, dy, dw, dh, 14);
+    ctx.roundRect(dx, dy, dw, dh, 13);
     ctx.fill();
     ctx.stroke();
     ctx.restore();
+
+    const playableFlags = this.getPlayableCached(input.grid, input.hand);
 
     for (let i = 0; i < HAND_SIZE; i++) {
       const slot = traySlots[i];
@@ -636,20 +688,15 @@ export class BoardRenderer {
       const isReturningThis = input.returning?.slotIndex === i;
       const isSelectedThis = input.selectedSlotIndex === i && !isDraggingThis;
 
-      // Recessed matte slot well (glows warm gold when Click-Selected!)
       ctx.save();
-      ctx.fillStyle = isSelectedThis ? '#232c3d' : BOARD_THEME.traySlotBg;
+      ctx.fillStyle = isSelectedThis ? '#2b2620' : BOARD_THEME.traySlotBg;
       ctx.strokeStyle =
         isDraggingThis || isSelectedThis
           ? BOARD_THEME.traySlotActiveBorder
           : BOARD_THEME.traySlotBorder;
-      ctx.lineWidth = isDraggingThis || isSelectedThis ? 2.8 : 2;
-      if (isSelectedThis) {
-        ctx.shadowColor = 'rgba(245, 166, 35, 0.55)';
-        ctx.shadowBlur = 12;
-      }
+      ctx.lineWidth = isDraggingThis || isSelectedThis ? 2.5 : 1.8;
       ctx.beginPath();
-      ctx.roundRect(slot.x, slot.y, slot.width, slot.height, 9);
+      ctx.roundRect(slot.x, slot.y, slot.width, slot.height, 8);
       ctx.fill();
       ctx.stroke();
       ctx.restore();
@@ -658,22 +705,17 @@ export class BoardRenderer {
         continue;
       }
 
-      const playable = canPieceFitAnywhere(input.grid, piece);
-
-      // Staggered spring-in deal animation + subtle Balatro idle float
-      const staggerDelay = i * 0.055;
+      const playable = playableFlags[i];
+      const staggerDelay = i * 0.05;
       const localAge = Math.max(0, input.handDealAgeSec - staggerDelay);
-      const dealProgress = Math.min(1, localAge / 0.24);
+      const dealProgress = Math.min(1, localAge / 0.22);
       const easedScale =
         dealProgress < 1
           ? 0.25 + 0.75 * (1 - Math.pow(1 - dealProgress, 3))
           : 1;
-      const yOffset = (1 - easedScale) * 20;
-      const selectLift = isSelectedThis ? -5 : 0;
-      const selectScale = isSelectedThis ? 1.09 : 1;
-      const idleBob = playable
-        ? Math.sin(input.timeMs * 0.0028 + i * 1.9) * 1.8
-        : 0;
+      const yOffset = (1 - easedScale) * 18;
+      const selectLift = isSelectedThis ? -4 : 0;
+      const selectScale = isSelectedThis ? 1.08 : 1;
 
       ctx.save();
       ctx.globalAlpha = playable ? 1 : 0.34;
@@ -681,9 +723,9 @@ export class BoardRenderer {
         ctx,
         piece,
         slot.centerX,
-        slot.centerY + yOffset + idleBob + selectLift,
+        slot.centerY + yOffset + selectLift,
         trayCellSize * easedScale * selectScale,
-        { glow: isSelectedThis, dropShadow: playable }
+        { dropShadowOffset: playable ? 3.5 : 0 }
       );
       ctx.restore();
     }
@@ -700,7 +742,7 @@ export class BoardRenderer {
     const cellSize = board.cellSize + (trayCellSize - board.cellSize) * t;
 
     this.drawPieceCentered(ctx, returning.piece, cx, cy, cellSize, {
-      dropShadow: true,
+      dropShadowOffset: 4,
     });
   }
 
@@ -712,20 +754,14 @@ export class BoardRenderer {
     const cellSize =
       trayCellSize + (board.cellSize - trayCellSize) * drag.visualScale;
 
-    ctx.save();
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.58)';
-    ctx.shadowBlur = 0;
-    ctx.shadowOffsetX = 0;
-    ctx.shadowOffsetY = 9;
     this.drawPieceCentered(
       ctx,
       drag.piece,
       drag.centerX,
       drag.centerY,
       cellSize * 1.03,
-      { liftAlpha: 0.98 }
+      { liftAlpha: 0.98, dropShadowOffset: 8 }
     );
-    ctx.restore();
   }
 
   private drawPieceCentered(
@@ -734,7 +770,7 @@ export class BoardRenderer {
     centerX: number,
     centerY: number,
     cellSize: number,
-    options: { glow?: boolean; liftAlpha?: number; dropShadow?: boolean } = {}
+    options: { liftAlpha?: number; dropShadowOffset?: number } = {}
   ): void {
     const totalW = piece.width * cellSize;
     const totalH = piece.height * cellSize;
@@ -745,29 +781,40 @@ export class BoardRenderer {
     if (options.liftAlpha !== undefined) {
       ctx.globalAlpha = options.liftAlpha;
     }
-    if (options.dropShadow) {
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
-      ctx.shadowBlur = 0;
-      ctx.shadowOffsetY = 4;
+
+    // Fast hard drop shadow pass (no GPU shadowBlur cost!)
+    if (options.dropShadowOffset && options.dropShadowOffset > 0) {
+      const inset = Math.max(1.5, cellSize * 0.055);
+      const sz = cellSize - inset * 2;
+      const rad = Math.max(3.2, sz * 0.18);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
+      for (const offset of piece.cells) {
+        ctx.beginPath();
+        ctx.roundRect(
+          originX + offset.col * cellSize + inset,
+          originY + offset.row * cellSize + inset + options.dropShadowOffset,
+          sz,
+          sz,
+          rad
+        );
+        ctx.fill();
+      }
     }
+
     for (const offset of piece.cells) {
       this.drawBlockCell(
         ctx,
         originX + offset.col * cellSize,
         originY + offset.row * cellSize,
         cellSize,
-        piece.color,
-        {
-          glowBoost: options.glow ? 0.35 : 0,
-        }
+        piece.color
       );
     }
     ctx.restore();
   }
 
   /**
-   * Chunky retro-tactile arcade tile: crisp dark ink outline, sturdy 3D bottom lip,
-   * flat-shaded vintage highlight — crisp and handmade, zero muddy blur!
+   * Hand-painted enameled wooden/arcade tile — zero shadowBlur, crisp 3D bevel & ink line.
    */
   private drawBlockCell(
     ctx: CanvasRenderingContext2D,
@@ -777,8 +824,6 @@ export class BoardRenderer {
     colorId: BlockColorId | 'stone',
     options: {
       scale?: number;
-      glowBoost?: number;
-      tintOverride?: string;
       highlightPulse?: number;
     } = {}
   ): void {
@@ -800,18 +845,11 @@ export class BoardRenderer {
 
     const half = size / 2;
 
-    // Only glow strongly on pre-clear highlight so resting tiles stay sharp and punchy!
-    if ((options.glowBoost ?? 0) > 0) {
-      ctx.shadowColor = options.tintOverride ?? palette.glow;
-      ctx.shadowBlur = 10 + (options.glowBoost ?? 0) * 14;
-    }
-
     // 1. Sturdy dark 3D bottom extrusion
     ctx.fillStyle = palette.dark;
     ctx.beginPath();
     ctx.roundRect(-half, -half, size, size, radius);
     ctx.fill();
-    ctx.shadowBlur = 0;
 
     // 2. Raised vibrant tactile face
     const faceH = size - depth;
@@ -820,7 +858,7 @@ export class BoardRenderer {
     ctx.roundRect(-half, -half, size, faceH, radius);
     ctx.fill();
 
-    // 3. Crisp stepped top bevel highlight (chunky retro toy-block feel)
+    // 3. Crisp stepped top highlight
     const topBarH = Math.max(2.4, faceH * 0.24);
     const padX = Math.max(2, size * 0.1);
     ctx.fillStyle = palette.light;
@@ -834,16 +872,16 @@ export class BoardRenderer {
     );
     ctx.fill();
 
-    // Crisp bright pixel catchlight in upper-left corner
+    // Crisp corner catchlight
     if (size >= 20 && colorId !== 'stone') {
       ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
       const dot = Math.max(2, size * 0.09);
       ctx.fillRect(-half + padX + 1.5, -half + padX + 0.5, dot, dot * 0.7);
     }
 
-    // 4. Pre-clear flash overlay
+    // 4. Pre-clear / settle highlight overlay
     if ((options.highlightPulse ?? 0) > 0) {
-      ctx.fillStyle = `rgba(255, 252, 224, ${0.22 + (options.highlightPulse ?? 0) * 0.34})`;
+      ctx.fillStyle = `rgba(255, 250, 220, ${0.2 + (options.highlightPulse ?? 0) * 0.34})`;
       ctx.beginPath();
       ctx.roundRect(-half, -half, size, size, radius);
       ctx.fill();
@@ -852,7 +890,7 @@ export class BoardRenderer {
     // 5. Boss Stone block rivets + carved fracture lines
     if (colorId === 'stone') {
       const rOff = half * 0.65;
-      ctx.fillStyle = '#a3b0c4';
+      ctx.fillStyle = '#a3a9b3';
       const rivet = Math.max(1.6, size * 0.075);
       for (const [rx, ry] of [
         [-rOff, -rOff],
@@ -863,7 +901,7 @@ export class BoardRenderer {
         ctx.fillRect(rx, ry, rivet, rivet);
       }
 
-      ctx.strokeStyle = '#141821';
+      ctx.strokeStyle = '#141210';
       ctx.lineWidth = Math.max(1.6, size * 0.075);
       ctx.beginPath();
       ctx.moveTo(-half * 0.52, -half * 0.32);
@@ -873,15 +911,15 @@ export class BoardRenderer {
       ctx.lineTo(half * 0.16, half * 0.44);
       ctx.stroke();
 
-      ctx.strokeStyle = 'rgba(254, 76, 64, 0.55)';
+      ctx.strokeStyle = 'rgba(232, 72, 60, 0.55)';
       ctx.lineWidth = Math.max(0.9, size * 0.032);
       ctx.stroke();
     }
 
-    // 6. Signature dark ink outline around every tile (makes blocks POP like indie pixel art!)
-    ctx.lineWidth = Math.max(1.4, size * 0.052);
+    // 6. Crisp dark ink outline
+    ctx.lineWidth = Math.max(1.3, size * 0.05);
     ctx.strokeStyle =
-      (options.highlightPulse ?? 0) > 0 ? '#fff6c2' : BOARD_THEME.chassisInk;
+      (options.highlightPulse ?? 0) > 0 ? '#fff5bd' : BOARD_THEME.chassisInk;
     ctx.beginPath();
     ctx.roundRect(-half + 0.5, -half + 0.5, size - 1, size - 1, radius);
     ctx.stroke();

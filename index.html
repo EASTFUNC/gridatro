@@ -12,29 +12,29 @@
     <canvas id="bg-canvas" class="bg-canvas" aria-hidden="true"></canvas>
 
     <div id="app" class="app-shell">
-      <!-- LEFT BALATRO CONSOLE (Desktop Sidebar / Mobile Compact Top) -->
+      <!-- LEFT TABLETOP CONSOLE (Desktop Sidebar / Mobile Compact Top) -->
       <aside class="console-sidebar">
         <!-- Brand + Utility Row -->
         <div class="console-header">
           <div class="brand-lockup">
             <span class="brand-title">GRIDATRO</span>
-            <button id="btn-stake" class="stake-mini-btn stake-classic" type="button" title="Zorluk Bahsini Değiştir">
+            <button id="btn-stake" class="stake-mini-btn stake-classic" type="button" title="Zorluk Bahsi">
               KLASİK
             </button>
             <span id="hud-endless-badge" class="endless-badge" hidden>SONSUZ</span>
           </div>
           <div class="utility-btns">
-            <button id="btn-speed" class="icon-btn speed-btn" type="button" aria-label="Animasyon hızını değiştir" title="Animasyon Hızı (1× / 2×)">
+            <button id="btn-speed" class="icon-btn speed-btn" type="button" aria-label="Oyun hızı" title="Hız (1× / 2×)">
               <span>1×</span>
             </button>
-            <button id="btn-help" class="icon-btn icon-help" type="button" aria-label="Nasıl Oynanır" title="Nasıl Oynanır?">
+            <button id="btn-help" class="icon-btn icon-help" type="button" aria-label="Nasıl Oynanır" title="Nasıl Oynanır">
               <span>?</span>
             </button>
-            <button id="btn-mute" class="icon-btn" type="button" aria-label="Sesi aç veya kapat" title="Ses">
-              <span id="mute-icon">🔊</span>
+            <button id="btn-mute" class="icon-btn" type="button" aria-label="Ses" title="Ses">
+              <span id="mute-icon" class="icon-slot"></span>
             </button>
             <button id="btn-restart" class="icon-btn" type="button" aria-label="Yeni Run veya Zorluk" title="Yeni Run / Zorluk">
-              <span>↻</span>
+              <span id="restart-icon" class="icon-slot"></span>
             </button>
           </div>
         </div>
@@ -46,7 +46,7 @@
               <span id="hud-round" class="round-num">TUR 1 / 9</span>
               <span id="hud-boss-chip" class="boss-mini-chip" hidden>BOSS</span>
             </div>
-            <span id="hud-target-label" class="target-label">HEDEF SKOR</span>
+            <span id="hud-target-label" class="target-label">HEDEF</span>
           </div>
 
           <div class="target-score-line">
@@ -57,9 +57,8 @@
             <div id="hud-progress-fill" class="progress-fill" style="width: 0%"></div>
           </div>
 
-          <!-- Active Boss Rule integrated cleanly right inside Goal Plaque -->
           <div id="hud-boss-bar" class="boss-inline-rule" hidden aria-live="polite">
-            <span id="hud-boss-icon" class="boss-bar-icon">🪨</span>
+            <span id="hud-boss-icon" class="boss-bar-icon"></span>
             <div class="boss-inline-text">
               <strong id="hud-boss-name">TAŞ DUVAR</strong>
               <span id="hud-boss-status">Kalan Taş: 4</span>
@@ -67,10 +66,10 @@
           </div>
         </section>
 
-        <!-- Balatro Chips x Mult Scoring Theater -->
+        <!-- Chips x Mult Scoring Plaque -->
         <section id="score-strip" class="score-strip idle" aria-live="polite">
           <div id="score-step-label" class="score-step-label">
-            Blok sürükle veya tıkla!
+            Blok sürükle veya tıkla
           </div>
           <div class="score-equation">
             <div id="box-chips" class="eq-box eq-chips">
@@ -79,7 +78,7 @@
             </div>
             <span class="eq-op">×</span>
             <div id="box-mult" class="eq-box eq-mult">
-              <span class="eq-tag">ÇARPAN</span>
+              <span class="eq-tag">ÇRP</span>
               <span id="val-mult" class="eq-num">1</span>
             </div>
             <span id="eq-equals" class="eq-op eq-equals">=</span>
@@ -89,50 +88,50 @@
           </div>
         </section>
 
-        <!-- Resources & Tactical Actions -->
+        <!-- Resources, Shuffle & Tactical Power Dock -->
         <section class="resource-panel">
           <div class="resource-grid">
-            <div class="meta-pill meta-hands" id="hud-hands-pill" title="Kalan El Hakkı (her el 3 parça)">
-              <span class="meta-label">EL HAKKI</span>
+            <div class="meta-pill meta-hands" id="hud-hands-pill" title="Kalan El Hakkı">
+              <span class="meta-label">EL</span>
               <span id="hud-hands" class="meta-value">5 / 5</span>
             </div>
 
-            <div class="meta-pill meta-gold" id="hud-gold-pill" title="Her $5 birikim tur sonu +$1 Faiz (max +$5) verir">
+            <div class="meta-pill meta-gold" id="hud-gold-pill" title="Her $5 birikim tur sonu +$1 Faiz verir">
               <span class="meta-label">ALTIN</span>
               <span id="hud-gold" class="meta-value">$4</span>
-              <span id="hud-interest-hint" class="meta-sub">$5 → +$1 Faiz</span>
+              <span id="hud-interest-hint" class="meta-sub">$5 → +$1</span>
             </div>
 
-            <div class="meta-pill meta-streak" id="hud-streak-pill" hidden title="3 hamle içinde yeni hat temizlersen seri bozulmaz!">
+            <div class="meta-pill meta-streak" id="hud-streak-pill" hidden title="3 hamle içinde yeni hat temizlersen seri sürer">
               <span class="meta-label">SERİ</span>
               <span id="hud-streak" class="meta-value">×1</span>
-              <span id="hud-streak-dots" class="streak-dots" aria-label="Seri kalan hamle"></span>
+              <span id="hud-streak-dots" class="streak-dots" aria-hidden="true"></span>
             </div>
           </div>
 
-          <button id="btn-discard" class="discard-btn" type="button" title="Kalan parçaları yenile (El Hakkı harcamaz)">
-            🔀 EL DEĞİŞTİR (2/2)
+          <button id="btn-discard" class="discard-btn" type="button" title="Parçaları yenile (El harcamaz)">
+            EL DEĞİŞTİR (2/2)
           </button>
 
           <div id="hud-double-pill" class="double-armed-pill" hidden>
-            🔥 ×2 ÇARPAN HAZIR — Sıradaki hamle 2×!
+            ×2 ÇARPAN HAZIR — Sıradaki hamle 2×
           </div>
 
-          <div class="power-dock" aria-label="Taktik Güç Kartları">
+          <div class="power-dock" aria-label="Güç Kartları">
             <div class="power-dock-head">
               <span class="power-dock-title">GÜÇ KARTLARI</span>
-              <span id="power-dock-hint" class="power-dock-hint">En fazla 2</span>
+              <span id="power-dock-hint" class="power-dock-hint">2 slot</span>
             </div>
             <div id="power-slots" class="power-slots"></div>
             <div id="power-cancel-bar" class="power-cancel-bar" hidden>
-              <span id="power-cancel-label">Tahtada hedef seç!</span>
+              <span id="power-cancel-label">Tahtada hedef seç</span>
               <button id="btn-power-cancel" type="button" class="power-cancel-btn">İPTAL</button>
             </div>
           </div>
         </section>
       </aside>
 
-      <!-- RIGHT PLAYFIELD TABLETOP (Joker Rack + Giant 8x8 Board & Tray) -->
+      <!-- RIGHT TABLETOP PLAYFIELD -->
       <div class="playfield-column">
         <section class="joker-bar-wrap" aria-label="Aktif Jokerler">
           <div id="joker-slots" class="joker-slots"></div>
@@ -145,161 +144,154 @@
       </div>
     </div>
 
-    <!-- Shop Modal Overlay (Streamlined & Scannable) -->
+    <!-- ZERO-SCROLL ONE-SCREEN SHOP OVERLAY -->
     <div id="shop-overlay" class="overlay-backdrop" hidden>
       <div class="shop-card">
         <div class="shop-header">
-          <div>
-            <div id="shop-cleared-eyebrow" class="shop-eyebrow">TUR 1 GEÇİLDİ!</div>
+          <div class="shop-head-left">
             <h2 class="shop-title">MAĞAZA</h2>
+            <span id="shop-cleared-eyebrow" class="shop-cleared-tag">TUR 1 GEÇİLDİ</span>
           </div>
           <div class="shop-gold-badge">
-            <span class="shop-gold-label">BAKİYE • FAİZ +$<span id="shop-next-interest">0</span></span>
             <span id="shop-gold-val" class="shop-gold-num">$8</span>
+            <span class="shop-gold-label">Faiz +$<span id="shop-next-interest">0</span></span>
           </div>
         </div>
 
         <div id="shop-reward-strip" class="reward-inline-strip"></div>
-
         <div id="shop-events" class="shop-events-bar" hidden></div>
-
         <div id="shop-boss-preview" class="shop-boss-preview" hidden></div>
 
-        <div class="shop-section-label">JOKER KARTLARI <span class="shop-sub-hint">(En fazla 5 slot)</span></div>
+        <div class="shop-section-row">
+          <span class="shop-section-label">JOKERLER</span>
+          <span class="shop-sub-hint">Max 5</span>
+        </div>
         <div id="shop-offers" class="shop-offers-grid"></div>
 
-        <div class="shop-section-label">GÜÇ KARTLARI <span class="shop-sub-hint">(Tek kullanımlık • En fazla 2 slot)</span></div>
+        <div class="shop-section-row">
+          <span class="shop-section-label">GÜÇ KARTLARI</span>
+          <span class="shop-sub-hint">Tek kullanım • Max 2</span>
+        </div>
         <div id="shop-powers" class="shop-powers-grid"></div>
 
         <div id="shop-owned-wrap" class="shop-owned-wrap" hidden>
           <div class="shop-owned-header">
-            <span class="shop-section-label">JOKERLERİN (<span id="shop-owned-count">0/5</span>)</span>
-            <span class="shop-order-hint">+Çarpan sola, ×Çarpan sağa!</span>
+            <span class="shop-section-label">DESTEN (<span id="shop-owned-count">0/5</span>)</span>
+            <span class="shop-order-hint">+Çrp sola, ×Çrp sağa</span>
           </div>
           <div id="shop-owned-list" class="shop-owned-list"></div>
         </div>
 
         <div class="shop-footer">
           <button id="btn-shop-reroll" class="secondary-btn" type="button">
-            ↻ YENİLE ($3)
+            YENİLE ($3)
           </button>
           <button id="btn-shop-next" class="primary-btn" type="button">
-            TUR 2 BAŞLA →
+            TUR 2 →
           </button>
         </div>
       </div>
     </div>
 
-    <!-- Quick Visual How-To-Play Guide (?) -->
+    <!-- ZERO-SCROLL VISUAL HOW-TO-PLAY OVERLAY -->
     <div id="help-overlay" class="overlay-backdrop" hidden>
       <div class="modal-card help-modal-card">
-        <div class="modal-eyebrow help-eyebrow">3 ADIMDA GRIDATRO</div>
-        <h2 class="modal-title">NASIL OYNANIR?</h2>
+        <h2 class="modal-title compact-title">NASIL OYNANIR</h2>
         <div class="help-steps">
           <div class="help-step-card">
-            <div class="hs-num">1</div>
+            <div class="hs-icon" id="help-ico-1"></div>
             <div class="hs-body">
-              <strong>Blok Yerleştir & Hat Patlat</strong>
-              <p>Alttaki 3 parçayı 8×8 tahtaya <b>sürükle</b> veya <b>tıklayıp seçerek</b> yerleştir. Yatay veya dikey bir hat dolunca patlar!</p>
+              <strong>Blok Yerleştir, Hat Patlat</strong>
+              <p>Alttaki 3 parçayı tahtaya sürükle veya tıkla. Dolu satır ve sütunlar patlar.</p>
             </div>
           </div>
           <div class="help-step-card">
-            <div class="hs-num">2</div>
+            <div class="hs-icon" id="help-ico-2"></div>
             <div class="hs-body">
-              <strong>Çip × Çarpan, 3 Hamle Seri &amp; Tahta Temiz!</strong>
-              <p>Her hamlede <span class="hl-chips">Çip</span> ile <span class="hl-mult">Çarpan</span> çarpılır. 3 hamle içinde yeni hat temizlersen <b>Serin bozulmaz</b>! Tüm tahtayı boşaltırsan dev <span class="hl-xmult">TAHTA TEMİZ!</span> bonusu patlar.</p>
+              <strong>Çip × Çarpan &amp; 3 Hamle Seri</strong>
+              <p><span class="hl-chips">Çip</span> ile <span class="hl-mult">Çarpan</span> çarpılır. 3 hamlede yeni hat temizlersen seri bozulmaz; tam boşaltma <span class="hl-xmult">TAHTA TEMİZ</span> verir.</p>
             </div>
           </div>
           <div class="help-step-card">
-            <div class="hs-num">3</div>
+            <div class="hs-icon" id="help-ico-3"></div>
             <div class="hs-body">
-              <strong>Joker Dizilimi, Güç Kartları &amp; Hız</strong>
-              <p>Joker kartlarını <b>sürükleyerek</b> soldan sağa diz (<span class="hl-mult">+Çarpan</span> sola, <span class="hl-xmult">×Çarpan</span> sağa). Mağazadan <b>💣 Bomba, ⚡ Lazer, ✨ 1×1, 🔥 ×2</b> Güç Kartı al, üstten <b>1×/2×</b> hız seç, her <span class="hl-gold">$5</span> için <span class="hl-gold">+$1 Faiz</span> topla!</p>
+              <strong>Joker Dizilimi &amp; Güç Kartları</strong>
+              <p>Joker'leri sürükleyip sırala (<span class="hl-mult">+Çrp</span> sola, <span class="hl-xmult">×Çrp</span> sağa). Her <span class="hl-gold">$5</span> tur sonu <span class="hl-gold">+$1</span> Faiz getirir.</p>
             </div>
           </div>
         </div>
-        <button id="btn-help-close" class="primary-btn" type="button">ANLADIM, OYNA!</button>
+        <button id="btn-help-close" class="primary-btn" type="button">OYNA</button>
       </div>
     </div>
 
-    <!-- Difficulty Stake Picker Overlay -->
+    <!-- ZERO-SCROLL STAKE PICKER OVERLAY -->
     <div id="stake-overlay" class="overlay-backdrop" hidden>
       <div class="modal-card stake-modal-card">
-        <div class="modal-eyebrow stake-eyebrow">ZORLUK SEÇİMİ</div>
-        <h2 class="modal-title">BAHİS SEÇ & YENİ RUN</h2>
+        <h2 class="modal-title compact-title">ZORLUK SEÇ</h2>
         <div id="stake-records" class="stake-records-strip"></div>
         <div id="stake-options" class="stake-options-list"></div>
         <button id="btn-stake-close" class="jp-btn stake-cancel-btn" type="button">
-          MEVCUT RUN'A DÖN
+          GERİ DÖN
         </button>
       </div>
     </div>
 
-    <!-- Boss Encounter Intro Overlay -->
+    <!-- ZERO-SCROLL BOSS ENCOUNTER OVERLAY -->
     <div id="boss-intro-overlay" class="overlay-backdrop" hidden>
       <div class="boss-intro-card">
         <div id="bi-eyebrow" class="bi-eyebrow">BOSS TURU • TUR 3</div>
-        <div id="bi-icon" class="bi-icon">🪨</div>
+        <div id="bi-icon" class="bi-icon"></div>
         <h2 id="bi-title" class="bi-title">TAŞ DUVAR</h2>
         <p id="bi-desc" class="bi-desc"></p>
         <div class="bi-target-pill">
-          <span>HEDEF SKOR</span>
+          <span>HEDEF</span>
           <strong id="bi-target">1.500</strong>
         </div>
         <button id="btn-boss-start" class="boss-start-btn" type="button">
-          BOSS TURUNA BAŞLA ⚔
+          BAŞLA
         </button>
       </div>
     </div>
 
-    <!-- Run End Overlay (Victory + Endless OR Game Over) -->
+    <!-- ZERO-SCROLL RUN END OVERLAY -->
     <div id="run-end-overlay" class="overlay-backdrop" hidden>
       <div id="run-end-card" class="modal-card run-end-card">
         <div id="re-eyebrow" class="modal-eyebrow">HAMLE KALMADI</div>
-        <h2 id="re-title" class="modal-title">RUN BİTTİ</h2>
+        <h2 id="re-title" class="modal-title compact-title">RUN BİTTİ</h2>
         <p id="re-subtitle" class="re-subtitle" hidden></p>
 
         <div class="modal-stats run-end-stats">
           <div class="modal-stat">
-            <span class="modal-stat-label">ULAŞILAN TUR</span>
+            <span class="modal-stat-label">TUR</span>
             <span id="re-round" class="modal-stat-value">1</span>
           </div>
           <div class="modal-stat">
-            <span class="modal-stat-label">EN İYİ HAMLE</span>
+            <span class="modal-stat-label">EN İYİ</span>
             <span id="re-best-move" class="modal-stat-value">0</span>
           </div>
           <div class="modal-stat">
-            <span class="modal-stat-label">TEMİZLENEN HAT</span>
+            <span class="modal-stat-label">HAT</span>
             <span id="re-lines" class="modal-stat-value">0</span>
           </div>
           <div class="modal-stat">
-            <span class="modal-stat-label">EN UZUN SERİ</span>
+            <span class="modal-stat-label">SERİ</span>
             <span id="re-streak" class="modal-stat-value">0</span>
-          </div>
-          <div class="modal-stat">
-            <span class="modal-stat-label">TOPLAM ALTIN</span>
-            <span id="re-gold" class="modal-stat-value">$0</span>
-          </div>
-          <div class="modal-stat">
-            <span class="modal-stat-label">YENİLEN BOSS</span>
-            <span id="re-bosses" class="modal-stat-value">0</span>
           </div>
         </div>
 
         <div id="re-jokers-section" class="re-jokers-section" hidden>
-          <div class="re-jokers-label">JOKER DİZİLİMİN</div>
           <div id="re-jokers-list" class="re-jokers-list"></div>
         </div>
 
         <div class="re-actions">
           <button id="btn-endless" class="endless-btn" type="button" hidden>
-            SONSUZ MODA DEVAM ET (TUR 10) →
+            SONSUZ MOD (TUR 10) →
           </button>
           <button id="btn-play-again" class="primary-btn" type="button">
             TEKRAR DENE
           </button>
           <button id="btn-change-stake-end" class="jp-btn stake-cancel-btn" type="button">
-            ZORLUK BAHİSİ DEĞİŞTİR
+            ZORLUK DEĞİŞTİR
           </button>
         </div>
       </div>

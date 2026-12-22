@@ -27,6 +27,7 @@ import { EffectsManager } from './render/effects';
 import { FxOverlay, type HypeTier } from './render/fxOverlay';
 import { BLOCK_PALETTES } from './render/theme';
 import { HudController } from './ui/hud';
+import { UI_ICONS } from './ui/icons';
 import { JokerBarController } from './ui/jokerBar';
 import {
   OverlaysController,
@@ -133,6 +134,8 @@ class GridatroApp {
     this.muteBtnEl = requireElement<HTMLButtonElement>('btn-mute');
     this.muteIconEl = requireElement<HTMLElement>('mute-icon');
     this.restartBtnEl = requireElement<HTMLButtonElement>('btn-restart');
+    this.muteIconEl.innerHTML = UI_ICONS.soundOn;
+    requireElement<HTMLElement>('restart-icon').innerHTML = UI_ICONS.restart;
     this.stakeBtnEl = requireElement<HTMLButtonElement>('btn-stake');
     this.helpBtnEl = requireElement<HTMLButtonElement>('btn-help');
     this.discardBtnEl = requireElement<HTMLButtonElement>('btn-discard');
@@ -248,7 +251,7 @@ class GridatroApp {
     this.muteBtnEl.addEventListener('click', () => {
       this.sound.unlock();
       const muted = this.sound.toggleMute();
-      this.muteIconEl.textContent = muted ? '🔇' : '🔊';
+      this.muteIconEl.innerHTML = muted ? UI_ICONS.soundOff : UI_ICONS.soundOn;
     });
 
     this.restartBtnEl.addEventListener('click', () => {
@@ -447,12 +450,12 @@ class GridatroApp {
           this.effects.spawnFloatingText(
             traySlot.centerX,
             traySlot.centerY - 14,
-            '✨ ALTIN 1×1!',
+            'ALTIN 1×1',
             {
-              color: '#ffd55a',
-              glow: 'rgba(245, 166, 35, 0.9)',
+              color: '#ffd46e',
+              glow: 'rgba(235, 160, 33, 0.9)',
               scale: 0.96,
-              duration: 0.95,
+              duration: 0.9,
             }
           );
         }
@@ -461,23 +464,23 @@ class GridatroApp {
         this.fxOverlay.igniteElement(
           this.scoreAnimator.getMultElement(),
           'gold',
-          1.2,
-          1.0
+          1.0,
+          0.9
         );
         this.fxOverlay.burstAtElement(
           this.scoreAnimator.getMultElement(),
           1,
-          '#ff7b29'
+          '#f07126'
         );
         this.effects.spawnFloatingText(
           layout.board.x + layout.board.size / 2,
           layout.board.y + layout.board.size * 0.28,
-          '🔥 ×2 ÇARPAN HAZIR!',
+          '×2 ÇARPAN HAZIR',
           {
-            color: '#ffd55a',
-            glow: 'rgba(255, 123, 41, 0.95)',
+            color: '#ffd46e',
+            glow: 'rgba(240, 113, 38, 0.95)',
             scale: 1.05,
-            duration: 1.05,
+            duration: 1.0,
           }
         );
       }
@@ -540,13 +543,13 @@ class GridatroApp {
         cy - 10,
         res.instantPoints > 0
           ? `+${res.instantPoints.toLocaleString('tr-TR')}`
-          : 'BOMBA!',
+          : 'BOMBA',
         {
-          subText: '💣 3×3 PATLAMA',
-          color: '#ffd55a',
-          glow: 'rgba(254, 76, 64, 0.95)',
+          subText: '3×3 PATLAMA',
+          color: '#ffd46e',
+          glow: 'rgba(232, 72, 60, 0.95)',
           scale: 1.12,
-          duration: 1.05,
+          duration: 1.0,
         }
       );
 

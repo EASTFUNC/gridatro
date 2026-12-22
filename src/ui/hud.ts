@@ -8,6 +8,7 @@ import {
   VICTORY_ROUND,
 } from '../core/run';
 import { type HypeTier } from '../render/fxOverlay';
+import { getBossIconSvg, getPowerIconSvg, UI_ICONS } from './icons';
 
 function req<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id);
@@ -151,7 +152,7 @@ export class HudController {
 
     if (boss) {
       this.bossBarEl.hidden = false;
-      this.bossIconEl.textContent = boss.icon;
+      this.bossIconEl.innerHTML = getBossIconSvg(boss.id);
       this.bossNameEl.textContent = boss.title;
       this.bossStatusEl.textContent = this.formatBossLiveStatus(state);
     } else {
@@ -184,13 +185,13 @@ export class HudController {
     this.discardBtnEl.disabled =
       state.phase !== 'playing' || state.discardsRemaining <= 0;
     this.discardBtnEl.classList.toggle('clutch-save', state.stuckCanDiscard);
-    this.discardBtnEl.textContent = state.stuckCanDiscard
-      ? `⚠️ EL SIKIŞTI! DEĞİŞTİR (${state.discardsRemaining}/${state.discardsTotal})`
-      : `🔀 EL DEĞİŞTİR (${state.discardsRemaining}/${state.discardsTotal})`;
+    this.discardBtnEl.innerHTML = state.stuckCanDiscard
+      ? `${UI_ICONS.warn}<span>DEĞİŞTİR (${state.discardsRemaining}/${state.discardsTotal})</span>`
+      : `${UI_ICONS.shuffle}<span>EL DEĞİŞTİR (${state.discardsRemaining}/${state.discardsTotal})</span>`;
 
     const nextInterest = computeInterestGold(state.gold);
     this.interestHintEl.textContent =
-      nextInterest > 0 ? `Faiz: +$${nextInterest}` : `$5 → +$1 Faiz`;
+      nextInterest > 0 ? `Faiz +$${nextInterest}` : `$5 → +$1`;
     this.interestHintEl.classList.toggle('active-interest', nextInterest > 0);
   }
 
@@ -223,7 +224,7 @@ export class HudController {
       btn.disabled = disabled;
       btn.title = `${power.name}: ${power.shortDesc}`;
       btn.innerHTML = `
-        <span class="power-slot-icon">${power.icon}</span>
+        <span class="power-slot-icon">${getPowerIconSvg(power.id)}</span>
         <span class="power-slot-name">${power.name}</span>
       `;
       btn.addEventListener('click', () => {
@@ -242,8 +243,8 @@ export class HudController {
       this.powerCancelBarEl.hidden = false;
       this.powerCancelLabelEl.textContent =
         activePower.targetMode === 'board_cell'
-          ? '💣 Patlatmak istediğin 3×3 merkezi seç!'
-          : '⚡ Buharlaştırmak istediğin satırı seç!';
+          ? '3×3 patlatma merkezi seç'
+          : 'Buharlaştırılacak satırı seç';
     } else {
       this.powerCancelBarEl.hidden = true;
     }

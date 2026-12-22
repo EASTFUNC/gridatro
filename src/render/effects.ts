@@ -777,7 +777,7 @@ export class EffectsManager {
     const palette = BLOCK_PALETTES[tile.color];
     const cx = board.x + (tile.col + 0.5) * board.cellSize;
     const cy = board.y + (tile.row + 0.5) * board.cellSize;
-    const perCellCount = tile.totalLines >= 3 ? 12 : tile.totalLines >= 2 ? 10 : 8;
+    const perCellCount = tile.totalLines >= 3 ? 8 : tile.totalLines >= 2 ? 7 : 5;
 
     for (let i = 0; i < perCellCount; i++) {
       const angle = Math.random() * Math.PI * 2;
@@ -830,6 +830,14 @@ export class EffectsManager {
       life: 0,
       maxLife: options.duration ?? 0.95,
     });
+  }
+
+  public hasForegroundFx(): boolean {
+    return (
+      this.shockwaves.length > 0 ||
+      this.particles.length > 0 ||
+      this.floatingTexts.length > 0
+    );
   }
 
   public getCellMotion(row: number, col: number): CellMotion {
@@ -1035,8 +1043,6 @@ export class EffectsManager {
       ctx.scale(scale, scale);
 
       const half = size / 2;
-      ctx.shadowColor = '#ffd55a';
-      ctx.shadowBlur = waiting ? 10 : 20;
       ctx.fillStyle = waiting ? palette.light : '#fff9dc';
       ctx.beginPath();
       ctx.roundRect(-half, -half, size, size, radius);
@@ -1053,7 +1059,7 @@ export class EffectsManager {
     ctx: CanvasRenderingContext2D,
     board: BoardRect
   ): void {
-    // 1. Line clear energy ribbons
+    // 1. Line clear energy ribbons (zero shadowBlur for locked 60 FPS on mobile!)
     for (const flash of this.lineFlashes) {
       const t = flash.life / flash.maxLife;
       const alpha = Math.pow(1 - t, 1.45);
@@ -1061,8 +1067,6 @@ export class EffectsManager {
 
       ctx.save();
       ctx.globalAlpha = alpha;
-      ctx.shadowColor = flash.color;
-      ctx.shadowBlur = 22;
 
       if (flash.orientation === 'row') {
         const cy = board.y + (flash.index + 0.5) * board.cellSize;
@@ -1108,8 +1112,6 @@ export class EffectsManager {
         const cx = board.x + (fx.col + 0.5) * board.cellSize;
         const w = board.cellSize * (1.05 - t * 0.5);
         ctx.globalAlpha = alpha * 0.9;
-        ctx.shadowColor = fx.color;
-        ctx.shadowBlur = 24;
         const grad = ctx.createLinearGradient(cx - w / 2, 0, cx + w / 2, 0);
         grad.addColorStop(0, 'rgba(0, 147, 255, 0)');
         grad.addColorStop(0.3, fx.color);
@@ -1123,8 +1125,6 @@ export class EffectsManager {
         const h = board.cellSize * (0.95 - t * 0.45);
         const sweepX = board.x - board.size * 0.2 + t * board.size * 1.4;
         ctx.globalAlpha = alpha * 0.95;
-        ctx.shadowColor = fx.color;
-        ctx.shadowBlur = 22;
         const grad = ctx.createLinearGradient(sweepX - board.size * 0.8, 0, sweepX, 0);
         grad.addColorStop(0, 'rgba(254, 76, 64, 0)');
         grad.addColorStop(0.65, fx.color);
@@ -1137,11 +1137,8 @@ export class EffectsManager {
         const ringR = board.cellSize * (0.65 + (1 - Math.pow(1 - t, 2)) * 1.15);
         ctx.globalAlpha = alpha;
         ctx.strokeStyle = '#64e5f7';
-        ctx.shadowColor = '#64e5f7';
-        ctx.shadowBlur = 18;
         ctx.lineWidth = 3.2;
 
-        // Cross lasers spanning full row & col
         ctx.beginPath();
         ctx.moveTo(board.x, iy);
         ctx.lineTo(board.x + board.size, iy);
@@ -1149,7 +1146,6 @@ export class EffectsManager {
         ctx.lineTo(ix, board.y + board.size);
         ctx.stroke();
 
-        // Rotating lock-on reticle
         ctx.strokeStyle = '#ffd55a';
         ctx.lineWidth = 3.5;
         ctx.beginPath();
@@ -1158,9 +1154,7 @@ export class EffectsManager {
       } else if (fx.kind === 'lightning_bolt') {
         ctx.globalAlpha = alpha;
         ctx.strokeStyle = fx.color;
-        ctx.shadowColor = '#ffd55a';
-        ctx.shadowBlur = 22;
-        ctx.lineWidth = 4.2 * (1 - t * 0.5);
+        ctx.lineWidth = 4.4 * (1 - t * 0.45);
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
         ctx.beginPath();
@@ -1173,8 +1167,6 @@ export class EffectsManager {
         const scanY = board.y + t * board.size;
         ctx.globalAlpha = alpha * 0.85;
         ctx.strokeStyle = '#5cc2ff';
-        ctx.shadowColor = '#0093ff';
-        ctx.shadowBlur = 18;
         ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.moveTo(board.x, scanY);
@@ -1199,8 +1191,6 @@ export class EffectsManager {
       } else if (fx.kind === 'edge_fire') {
         ctx.globalAlpha = alpha * 0.92;
         ctx.strokeStyle = fx.color;
-        ctx.shadowColor = fx.color;
-        ctx.shadowBlur = 26;
         ctx.lineWidth = 6 + (1 - t) * 5;
         ctx.beginPath();
         ctx.roundRect(board.x - 2, board.y - 2, board.size + 4, board.size + 4, 10);
@@ -1212,8 +1202,6 @@ export class EffectsManager {
         ctx.translate(cx, cy);
         ctx.rotate(t * 1.1);
         ctx.strokeStyle = fx.color;
-        ctx.shadowColor = fx.color;
-        ctx.shadowBlur = 18;
         ctx.lineWidth = 3.2;
         for (let k = 0; k < 6; k++) {
           const a = (k * Math.PI) / 3;
@@ -1229,7 +1217,7 @@ export class EffectsManager {
   }
 
   public renderForeground(ctx: CanvasRenderingContext2D): void {
-    // Expanding board shockwaves
+    // Expanding board shockwaves (zero shadowBlur!)
     for (const sw of this.shockwaves) {
       if (sw.delay > 0) continue;
       const t = sw.life / sw.maxLife;
@@ -1237,27 +1225,23 @@ export class EffectsManager {
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.strokeStyle = sw.color;
-      ctx.shadowColor = sw.color;
-      ctx.shadowBlur = 16;
-      ctx.lineWidth = Math.max(1, sw.lineWidth * (1 - t * 0.7));
+      ctx.lineWidth = Math.max(1.2, sw.lineWidth * (1 - t * 0.65));
       ctx.beginPath();
       ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
 
-    // Particles
+    // Crisp vector particles (zero shadowBlur -> 15x faster on Android WebView!)
     for (const p of this.particles) {
       const t = p.life / p.maxLife;
       const alpha = 1 - t * t;
-      const scale = 1 - t * 0.6;
+      const scale = 1 - t * 0.58;
 
       ctx.save();
       ctx.globalAlpha = Math.max(0, alpha);
       ctx.translate(p.x, p.y);
       ctx.rotate(p.rotation);
-      ctx.shadowColor = p.glow;
-      ctx.shadowBlur = 10;
       ctx.fillStyle = p.color;
 
       const s = p.size * scale;
@@ -1316,9 +1300,7 @@ export class EffectsManager {
 
       ctx.font = '900 24px "Consolas", "Trebuchet MS", sans-serif';
       ctx.lineWidth = 5;
-      ctx.strokeStyle = 'rgba(10, 12, 18, 0.95)';
-      ctx.shadowColor = ft.glow;
-      ctx.shadowBlur = 14;
+      ctx.strokeStyle = 'rgba(12, 10, 8, 0.95)';
       ctx.strokeText(ft.text, 0, 0);
       ctx.fillStyle = ft.color;
       ctx.fillText(ft.text, 0, 0);

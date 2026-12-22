@@ -106,6 +106,7 @@ export class FxOverlay {
 
   private flashAlpha = 0;
   private flashColor = '#fde047';
+  private wasActive = false;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -119,7 +120,7 @@ export class FxOverlay {
   public resize(cssWidth: number, cssHeight: number): void {
     this.width = Math.max(320, Math.floor(cssWidth));
     this.height = Math.max(400, Math.floor(cssHeight));
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.dpr = Math.min(window.devicePixelRatio || 1, this.width < 520 ? 1.5 : 2);
     this.canvas.width = Math.floor(this.width * this.dpr);
     this.canvas.height = Math.floor(this.height * this.dpr);
   }
@@ -132,6 +133,7 @@ export class FxOverlay {
     this.banners = [];
     this.flameZones = [];
     this.flashAlpha = 0;
+    this.wasActive = true; // Force one clean clear
   }
 
   /**
@@ -427,7 +429,7 @@ export class FxOverlay {
           ? [primaryColor, '#fde047', '#fb7185', '#67e8f9', '#ffffff']
           : [primaryColor, '#ffffff', '#7dd3fc'];
 
-    const count = tier === 3 ? 64 : tier === 2 ? 36 : 16;
+    const count = tier === 3 ? 40 : tier === 2 ? 24 : 12;
 
     for (let i = 0; i < count; i++) {
       const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.35;
@@ -518,7 +520,7 @@ export class FxOverlay {
       const rect = z.el.getBoundingClientRect();
       if (rect.width === 0 || rect.height === 0) continue;
 
-      const rate = 42 * z.intensity;
+      const rate = 26 * z.intensity;
       z.emitAcc += rate * clampedDt;
       while (z.emitAcc >= 1) {
         z.emitAcc -= 1;
@@ -615,6 +617,23 @@ export class FxOverlay {
   }
 
   public render(): void {
+    const isActive =
+      this.flashAlpha > 0.005 ||
+      this.shockwaves.length > 0 ||
+      this.particles.length > 0 ||
+      this.orbs.length > 0 ||
+      this.lightningArcs.length > 0 ||
+      this.banners.length > 0;
+
+    if (!isActive) {
+      if (this.wasActive) {
+        this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+        this.wasActive = false;
+      }
+      return;
+    }
+    this.wasActive = true;
+
     const { ctx, width: w, height: h } = this;
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
@@ -623,16 +642,13 @@ export class FxOverlay {
     // 1. Full-screen mega impact flash
     if (this.flashAlpha > 0.005) {
       ctx.save();
-      ctx.globalAlpha = this.flashAlpha;
-      const g = ctx.createRadialGradient(w / 2, h * 0.35, 10, w / 2, h * 0.45, Math.max(w, h) * 0.75);
-      g.addColorStop(0, this.flashColor);
-      g.addColorStop(1, 'rgba(255, 255, 255, 0)');
-      ctx.fillStyle = g;
+      ctx.globalAlpha = this.flashAlpha * 0.7;
+      ctx.fillStyle = this.flashColor;
       ctx.fillRect(0, 0, w, h);
       ctx.restore();
     }
 
-    // 2. Shockwaves
+    // 2. Shockwaves (zero shadowBlur!)
     for (const s of this.shockwaves) {
       if (s.life < 0) continue;
       const t = s.life / s.maxLife;
@@ -641,28 +657,24 @@ export class FxOverlay {
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.strokeStyle = s.color;
-      ctx.shadowColor = s.color;
-      ctx.shadowBlur = 16;
-      ctx.lineWidth = Math.max(1, s.lineWidth * (1 - t * 0.7));
+      ctx.lineWidth = Math.max(1.2, s.lineWidth * (1 - t * 0.65));
       ctx.beginPath();
       ctx.arc(s.x, s.y, s.radius, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
 
-    // 3. Particles (flames, stars, confetti, sparks)
+    // 3. Particles (flames, stars, confetti, sparks — zero shadowBlur!)
     for (const p of this.particles) {
       const t = p.life / p.maxLife;
-      const alpha = p.shape === 'flame' ? Math.pow(1 - t, 1.2) * 0.88 : 1 - t * t;
-      const scale = p.shape === 'flame' ? 1 - t * 0.75 : 1 - t * 0.45;
+      const alpha = p.shape === 'flame' ? Math.pow(1 - t, 1.2) * 0.85 : 1 - t * t;
+      const scale = p.shape === 'flame' ? 1 - t * 0.72 : 1 - t * 0.45;
 
       ctx.save();
       ctx.globalAlpha = Math.max(0, alpha);
       ctx.translate(p.x, p.y);
       ctx.rotate(p.rotation);
       ctx.fillStyle = p.color;
-      ctx.shadowColor = p.glow;
-      ctx.shadowBlur = p.shape === 'flame' ? 14 : 10;
 
       const s = p.size * scale;
       if (p.shape === 'star') {
@@ -701,38 +713,37 @@ export class FxOverlay {
       }
 
       ctx.globalAlpha = 1;
-      ctx.shadowColor = o.glow;
-      ctx.shadowBlur = 16;
       if (o.isCoin) {
         const flip = Math.max(0.3, Math.abs(Math.cos(o.elapsed * 22)));
         ctx.translate(o.x, o.y);
         ctx.scale(flip, 1);
         ctx.fillStyle = '#ffd55a';
-        ctx.strokeStyle = '#0d1017';
+        ctx.strokeStyle = '#120f0d';
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.arc(0, 0, o.size, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       } else {
+        ctx.fillStyle = o.color;
+        ctx.globalAlpha = 0.4;
+        ctx.beginPath();
+        ctx.arc(o.x, o.y, o.size * 1.45, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
         ctx.fillStyle = '#ffffff';
         ctx.beginPath();
-        ctx.arc(o.x, o.y, o.size * 0.9, 0, Math.PI * 2);
+        ctx.arc(o.x, o.y, o.size * 0.85, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
     }
 
-    // 4b. Cross-screen electric lightning arcs!
+    // 4b. Cross-screen electric lightning arcs (layered halo stroke, zero shadowBlur!)
     for (const arc of this.lightningArcs) {
       const t = arc.life / arc.maxLife;
       const alpha = Math.pow(1 - t, 1.35);
       ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.strokeStyle = arc.color;
-      ctx.shadowColor = arc.color;
-      ctx.shadowBlur = 22;
-      ctx.lineWidth = 4.2 * (1 - t * 0.45);
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.beginPath();
@@ -740,9 +751,15 @@ export class FxOverlay {
         if (idx === 0) ctx.moveTo(pt.x, pt.y);
         else ctx.lineTo(pt.x, pt.y);
       });
+      ctx.globalAlpha = alpha * 0.35;
+      ctx.strokeStyle = arc.color;
+      ctx.lineWidth = 10 * (1 - t * 0.4);
       ctx.stroke();
 
-      // White hot inner filament
+      ctx.globalAlpha = alpha;
+      ctx.lineWidth = 3.8 * (1 - t * 0.45);
+      ctx.stroke();
+
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 1.6;
       ctx.stroke();
@@ -782,9 +799,7 @@ export class FxOverlay {
       }
 
       ctx.lineWidth = 7;
-      ctx.strokeStyle = 'rgba(6, 9, 20, 0.94)';
-      ctx.shadowColor = b.tier === 3 ? 'rgba(250, 204, 21, 0.95)' : 'rgba(251, 146, 60, 0.9)';
-      ctx.shadowBlur = b.tier === 3 ? 28 : 18;
+      ctx.strokeStyle = 'rgba(12, 10, 8, 0.96)';
       ctx.strokeText(b.text, 0, 0);
 
       const grad = ctx.createLinearGradient(0, -fontSize / 2, 0, fontSize / 2);
@@ -801,7 +816,6 @@ export class FxOverlay {
       ctx.fillText(b.text, 0, 0);
 
       if (b.subText) {
-        ctx.shadowBlur = 10;
         ctx.font = `800 ${w < 480 ? 13 : 16}px "Segoe UI", system-ui, sans-serif`;
         ctx.lineWidth = 4;
         ctx.strokeText(b.subText, 0, fontSize * 0.72);
